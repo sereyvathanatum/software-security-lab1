@@ -1,0 +1,10 @@
+services:
+  ses5:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=file:./dev.db
+    volumes:
+      - ./:/app
+      - /app/node_modules

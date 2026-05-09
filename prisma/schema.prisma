@@ -1,0 +1,36 @@
+// VULNERABLE schema. Plaintext password column.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  email     String   @unique
+  password  String   // VULN #1: plaintext storage
+  role      String   @default("user") // "user" | "admin"
+  totpSecret String? // unused until students add MFA
+  createdAt DateTime @default(now())
+  sessions  Session[]
+  notes     Note[]
+}
+
+model Session {
+  id        String   @id              // VULN #3: predictable id assigned in lib/session.ts
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+  // VULN #7: no expiresAt, no rotation
+}
+
+model Note {
+  id      Int    @id @default(autoincrement())
+  userId  Int
+  user    User   @relation(fields: [userId], references: [id])
+  content String
+}
