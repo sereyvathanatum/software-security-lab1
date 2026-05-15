@@ -39,6 +39,7 @@ async function main() {
     if (attempts % 10 === 0) process.stdout.write(".");
   }
   console.log("\nno hit.");
+  process.exit(1);
 }
 
 main();
