@@ -112,13 +112,13 @@ You now have every account's password in cleartext. Take a screenshot for your r
 
 ### Where the bug lives
 
-- [app/lib/auth.ts](app/lib/auth.ts) — `verifyCredentials` compares `u.password !== password`.
+- [lib/auth.ts](lib/auth.ts) — `verifyCredentials` compares `u.password !== password`.
 - [app/api/register/route.ts](app/api/register/route.ts) — stores `password` directly.
 - [prisma/seed.ts](prisma/seed.ts) — inserts plaintext passwords.
 
 ### Patch tip
 
-1. Add `bcryptjs` (already in dependencies).
+1. Add `bcrypt` (already in dependencies).
 2. In `register/route.ts`, replace storing `password` with `await bcrypt.hash(password, 12)`.
 3. In `auth.ts`, replace `u.password !== password` with `await bcrypt.compare(password, u.password)`.
 4. Rewrite the seed to hash too.
@@ -198,7 +198,7 @@ Use the **client IP** (`req.headers.get("x-forwarded-for") ?? req.ip`). For prod
 ### Verify
 
 ```bash
-pnpm exploit:stuff alice
+pnpm exploit:stuff admin
 ```
 
 After ~5 attempts you should see HTTP 429 errors and the script should fail to find the password. ✅

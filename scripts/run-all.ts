@@ -17,8 +17,12 @@ const tests = [
   ["Reset bypass (admin)",        "tsx", ["scripts/reset-bypass.ts", "admin@demo.local", "pwned"]],
 ] as const;
 
-for (const [name, cmd, args] of tests) {
-  console.log(`\n=== ${name} ===`);
-  const code = await run(cmd, [...args]);
-  console.log(`exit code: ${code}  (0 = exploit worked, non-zero = patched)`);
+async function main() {
+  for (const [name, cmd, args] of tests) {
+    console.log(`\n=== ${name} ===`);
+    const code = await run(cmd, [...args]);
+    console.log(`exit code: ${code}  (0 = exploit worked, non-zero = patched)`);
+  }
 }
+
+main();

