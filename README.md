@@ -38,7 +38,7 @@ Each lab is self-contained (~10–15 min). You can do them in order or jump arou
 ### Requirements
 
 - **Node.js 20.x** (use `nvm install 20` if missing)
-- **pnpm** or **npm** (examples use `pnpm`; `npm run` works too)
+- **npm** (ships with Node.js — no extra install needed)
 - **sqlite3 CLI** (for Lab 1) — `sudo apt install sqlite3` on Ubuntu/WSL
 - **curl** (Lab 5, 6, 7, 9)
 - A modern browser with **DevTools** (Chrome/Firefox)
@@ -46,11 +46,11 @@ Each lab is self-contained (~10–15 min). You can do them in order or jump arou
 ### Install & run
 
 ```bash
-pnpm install
+npm install
 cp .env.example .env
-pnpm prisma migrate dev --name init
-pnpm seed
-pnpm dev
+npx prisma migrate dev --name init
+npm run seed
+npm run dev
 ```
 
 Open http://localhost:3000.
@@ -76,8 +76,8 @@ If you break the DB or want to start fresh:
 
 ```bash
 rm prisma/dev.db
-pnpm prisma migrate dev --name init
-pnpm seed
+npx prisma migrate dev --name init
+npm run seed
 ```
 
 ---
@@ -150,7 +150,7 @@ You should see `$2a$12$...` strings, not `password`. ✅
 The app ships a small wordlist (`data/rockyou-mini.txt`, top ~120 leaked passwords) and an attack script.
 
 ```bash
-pnpm exploit:stuff alice
+npm run exploit:stuff -- alice
 ```
 
 You should see dots, then within a few seconds:
@@ -163,9 +163,9 @@ You should see dots, then within a few seconds:
 Try other users:
 
 ```bash
-pnpm exploit:stuff dave    # 123456
-pnpm exploit:stuff frank   # monkey
-pnpm exploit:stuff admin   # admin123
+npm run exploit:stuff -- dave    # 123456
+npm run exploit:stuff -- frank   # monkey
+npm run exploit:stuff -- admin   # admin123
 ```
 
 ### Where the bug lives
@@ -198,7 +198,7 @@ Use the **client IP** (`req.headers.get("x-forwarded-for") ?? req.ip`). For prod
 ### Verify
 
 ```bash
-pnpm exploit:stuff admin
+npm run exploit:stuff -- admin
 ```
 
 After ~5 attempts you should see HTTP 429 errors and the script should fail to find the password. ✅
@@ -219,7 +219,7 @@ Session IDs must be **cryptographically random**, at least 128 bits of entropy. 
 2. From a different terminal (no cookies), run:
 
 ```bash
-pnpm exploit:hijack 2 60000
+npm run exploit:hijack -- 2 60000
 ```
 
 (`2` = alice's user id from seed, `60000` = scan back 60 seconds in ms).
@@ -524,7 +524,7 @@ Reset tokens must be:
 ### Exploit
 
 ```bash
-pnpm exploit:reset admin@demo.local pwned123
+npm run exploit:reset -- admin@demo.local pwned123
 ```
 
 Output:
@@ -552,7 +552,7 @@ Now log in as admin / pwned123. You own the admin account.
 ### Verify
 
 ```bash
-pnpm exploit:reset admin@demo.local x
+npm run exploit:reset -- admin@demo.local x
 # should fail: "bad token" or "no such reset"
 ```
 
@@ -613,7 +613,7 @@ Dependencies (`speakeasy` and `qrcode`) are already in `package.json`.
 Once you've completed labs 1–9, run the full exploit suite:
 
 ```bash
-pnpm test:exploits
+npm run test:exploits
 ```
 
 Every test should now fail to find a vulnerability (non-zero exit code on each). If any still succeeds, that lab isn't fully patched — go back and tighten it.
