@@ -28,6 +28,11 @@ async function main() {
   await db.note.deleteMany();
   await db.session.deleteMany();
   await db.user.deleteMany();
+  // Reset SQLite autoincrement so user ids are deterministic across re-seeds.
+  // Lab 3 docs/scripts reference alice's id = 2.
+  await db.$executeRawUnsafe(
+    `DELETE FROM sqlite_sequence WHERE name IN ('User','Note','Session');`,
+  );
   for (const u of users) {
     const created = await db.user.create({ data: u });
     await db.note.create({ data: { userId: created.id, content: notes[u.username] } });

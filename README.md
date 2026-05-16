@@ -80,6 +80,8 @@ npx prisma migrate dev --name init
 npm run seed
 ```
 
+> ⚠ **After any `prisma migrate dev`**, Ctrl-C and restart `npm run dev`. The Next dev server caches the generated `@prisma/client` and will throw `Unknown argument …` errors on new columns until you restart it. This bites you in Lab 7 and Lab 9.
+
 ---
 
 ## Lab 1 — Plaintext password storage
@@ -118,12 +120,12 @@ You now have every account's password in cleartext. Take a screenshot for your r
 
 ### Patch tip
 
-1. Add `bcrypt` (already in dependencies).
+1. Add `bcrypt` (already in dependencies). Don't forget `import bcrypt from "bcrypt";` at the top of each file you change.
 2. In `register/route.ts`, replace storing `password` with `await bcrypt.hash(password, 12)`.
 3. In `auth.ts`, replace `u.password !== password` with `await bcrypt.compare(password, u.password)`.
-4. Rewrite the seed to hash too.
+4. Rewrite the seed to hash too (add the `import` there as well).
 
-> **Hint**: `bcrypt.hash(plain, costFactor)` returns a string starting with `$2a$12$...`. Cost 12 is a good default for 2025+ hardware.
+> **Hint**: the `bcrypt` npm package emits hashes starting with `$2b$12$...` (modern bcrypt revision). Older write-ups show `$2a$...` — both are valid and `bcrypt.compare` accepts either. Cost 12 is a good default for 2025+ hardware.
 
 ### Verify
 
@@ -133,7 +135,7 @@ After patching, re-seed and try logging in as alice. Then:
 sqlite3 prisma/dev.db "SELECT username, password FROM User;"
 ```
 
-You should see `$2a$12$...` strings, not `password`. ✅
+You should see `$2b$12$...` strings, not `password`. ✅
 
 ---
 
@@ -176,22 +178,34 @@ npm run exploit:stuff -- admin   # admin123
 
 Several layers, defense-in-depth:
 
-1. **Per-IP rate limit**: track `(ip, timestamp[])` in memory or Redis. Block once > 5 attempts in 60s.
-2. **Per-account lockout**: after 5 failures on the same username, force a delay or CAPTCHA.
+1. **Per-IP rate limit**: track `(ip, timestamp[])` in memory or Redis. Block when the limit is exceeded in a 60s window.
+2. **Per-account lockout**: after a few failures on the same username, force a delay or CAPTCHA. This matters: if you only rate-limit by IP and you set the limit to 5, the demo wordlist still cracks `alice` on attempt 2 (her seed password `password` is the second entry). Per-username limiting closes that.
 3. **Exponential backoff**: each failed attempt sleeps `2^n * 100ms` server-side.
 
-Minimal in-memory limiter (good enough for the lab):
+Minimal in-memory limiter that keys on both IP and username, counting only failures (so a user who logs in cleanly is never punished):
 
 ```ts
-const tries = new Map<string, number[]>();
-function rateLimit(key: string, max = 5, windowMs = 60_000) {
+const failures = new Map<string, number[]>();
+function blocked(key: string, max: number, windowMs = 60_000) {
   const now = Date.now();
-  const arr = (tries.get(key) ?? []).filter((t) => now - t < windowMs);
-  arr.push(now);
-  tries.set(key, arr);
-  return arr.length > max;
+  const arr = (failures.get(key) ?? []).filter((t) => now - t < windowMs);
+  failures.set(key, arr);
+  return arr.length >= max;
 }
+function recordFailure(key: string) {
+  failures.get(key)!.push(Date.now());
+}
+
+// in POST handler, BEFORE verifyCredentials:
+const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? req.ip ?? "local";
+if (blocked(`ip:${ip}`, 5) || blocked(`user:${username}`, 1)) {
+  return NextResponse.json({ error: "too many attempts" }, { status: 429 });
+}
+// ... after verifyCredentials, on the failure branches:
+recordFailure(`ip:${ip}`); recordFailure(`user:${username}`);
 ```
+
+Why so strict per-user (max=1)? `alice`'s seed password is literally `password`, which is line 2 of `data/rockyou-mini.txt`. Anything looser than "one wrong guess and you're paused" still cracks her on attempt 2. In production you'd loosen this and escalate to CAPTCHA after the first failure rather than hard-block.
 
 Use the **client IP** (`req.headers.get("x-forwarded-for") ?? req.ip`). For production: use `@upstash/ratelimit` with Redis.
 
@@ -201,7 +215,7 @@ Use the **client IP** (`req.headers.get("x-forwarded-for") ?? req.ip`). For prod
 npm run exploit:stuff -- admin
 ```
 
-After ~5 attempts you should see HTTP 429 errors and the script should fail to find the password. ✅
+After a few attempts the exploit script prints `[stuff] rate-limited (HTTP 429)` and exits without finding the password. ✅ (If you only see dots and a final `no hit.`, your script is older — pull the latest `scripts/credential-stuffing.ts`, which surfaces 429 explicitly.)
 
 ---
 
@@ -219,10 +233,10 @@ Session IDs must be **cryptographically random**, at least 128 bits of entropy. 
 2. From a different terminal (no cookies), run:
 
 ```bash
-npm run exploit:hijack -- 2 60000
+npm run exploit:hijack
 ```
 
-(`2` = alice's user id from seed, `60000` = scan back 60 seconds in ms).
+The script auto-discovers alice's user id from the seeded DB (id `2`) and scans the last 60 s by default. Override with `npm run exploit:hijack -- <userId> <windowMs>` if you want a different account or window.
 
 You should see:
 
@@ -431,10 +445,16 @@ curl -s "http://localhost:3000/api/me" -H "Cookie: sid=$SID"
 
 ### Patch tip
 
-1. Add `expiresAt DateTime` to `Session` model.
-2. On `createSession`, set `expiresAt = now + 8h`. Set cookie `maxAge`.
-3. On `getSessionUser`, reject sessions where `expiresAt < now` and delete them.
-4. **Rotate on login**: in `createSession`, first delete any existing sessions for that user. New id every time.
+1. Add `expiresAt DateTime` to `Session` model in `prisma/schema.prisma`.
+2. Run the migration. Because `expiresAt` is required and old rows have no value, you must clear existing sessions first:
+   ```bash
+   sqlite3 prisma/dev.db "DELETE FROM Session;"
+   npx prisma migrate dev --name session_expiry
+   ```
+   Then **restart the dev server** (Ctrl-C, `npm run dev` again) so it picks up the regenerated Prisma client — otherwise the next login throws `Unknown argument 'expiresAt'`.
+3. In `createSession`, compute `expiresAt = new Date(Date.now() + 8*60*60*1000)` and pass it on `db.session.create`. Set cookie `maxAge` to the same value (in seconds).
+4. In `getSessionUser`, reject sessions where `expiresAt < new Date()` and delete the row.
+5. **Rotate on login**: at the top of `createSession`, `await db.session.deleteMany({ where: { userId } })` so each login gets a fresh id.
 
 ### Verify
 
@@ -544,16 +564,19 @@ Now log in as admin / pwned123. You own the admin account.
 
 ### Patch tip
 
-1. Add a `PasswordReset` model: `id, userId, tokenHash, expiresAt, usedAt`.
+1. Add a `PasswordReset` model: `id, userId, tokenHash, expiresAt, usedAt`. Run `npx prisma migrate dev --name password_reset` and restart the dev server (see Lab 7's note).
 2. On request: generate `crypto.randomBytes(32).toString("base64url")`. Store its SHA-256 hash. Email the plaintext (in the lab: print to server console — not the HTTP response).
-3. On submit: hash incoming token, look up unexpired/unused row, mark `usedAt`, update password.
+3. On submit: hash incoming token, look up unexpired/unused row, mark `usedAt`, update password (use bcrypt — Lab 1!). Consider also `db.session.deleteMany({ where: { userId } })` so old sessions die.
 4. Always respond `200 OK` to the request endpoint regardless of whether the email exists (otherwise: enumeration, see Lab 6).
+5. **Don't forget the UI**: `app/reset/page.tsx` reads `d.token` from the request response. Once the API stops returning the token, the page's "fill token automatically" step is dead — either remove that line or rely on the token printed to the dev-server console.
 
 ### Verify
 
+The Lab 8 patch (≥12-char password) rejects the request before the token check, so use a long replacement password to actually exercise the Lab 9 path:
+
 ```bash
-npm run exploit:reset -- admin@demo.local x
-# should fail: "bad token" or "no such reset"
+npm run exploit:reset -- admin@demo.local "Pwn3dByForgery!2025"
+# should fail: "bad or expired token" / "invalid"
 ```
 
 ✅

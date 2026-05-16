@@ -32,6 +32,10 @@ async function main() {
       console.log(`     ${target} : ${pw}`);
       process.exit(0);
     }
+    if (r.status === 429) {
+      console.log(`\n[stuff] rate-limited (HTTP 429) after ${attempts} attempts — patch is holding.`);
+      process.exit(3);
+    }
     if (data.error === "user not found") {
       console.log(`[stuff] user "${target}" doesn't exist (VULN #6 leak).`);
       process.exit(2);

@@ -11,14 +11,15 @@ Each section shows the minimal correct fix. There are many valid alternatives; a
 `lib/auth.ts`
 
 ```ts
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import { db } from "./db";
 
 export async function verifyCredentials(username: string, password: string) {
   const u = await db.user.findUnique({ where: { username } });
   if (!u) {
     // Lab 6: dummy compare so timing matches.
-    await bcrypt.compare(password, "$2a$12$invalidinvalidinvalidinvali.dummyhashforTimingProtect");
+    // 60-char placeholder; bcrypt.compare returns false but burns the same CPU.
+    await bcrypt.compare(password, "$2b$12$" + "x".repeat(53));
     return { kind: "invalid" as const };
   }
   const ok = await bcrypt.compare(password, u.password);
@@ -29,7 +30,7 @@ export async function verifyCredentials(username: string, password: string) {
 `api/register/route.ts`
 
 ```ts
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 const hashed = await bcrypt.hash(password, 12);
 const u = await db.user.create({ data: { username, email, password: hashed, role: "user" } });
 ```
@@ -43,27 +44,37 @@ const u = await db.user.create({ data: { username, email, password: hashed, role
 `lib/rateLimit.ts` (new)
 
 ```ts
-const buckets = new Map<string, number[]>();
-export function hit(key: string, max = 5, windowMs = 60_000) {
+const failures = new Map<string, number[]>();
+export function blocked(key: string, max: number, windowMs = 60_000) {
   const now = Date.now();
-  const arr = (buckets.get(key) ?? []).filter(t => now - t < windowMs);
-  arr.push(now);
-  buckets.set(key, arr);
-  return arr.length > max;
+  const arr = (failures.get(key) ?? []).filter(t => now - t < windowMs);
+  failures.set(key, arr);
+  return arr.length >= max;
+}
+export function recordFailure(key: string) {
+  failures.get(key)!.push(Date.now());
 }
 ```
 
 `api/login/route.ts`
 
 ```ts
-import { hit } from "@/lib/rateLimit";
+import { blocked, recordFailure } from "@/lib/rateLimit";
+
 const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? "local";
-if (hit(`login:ip:${ip}`) || hit(`login:user:${username}`)) {
+// Strict per-user, looser per-IP. alice's seed pw is line 2 of the wordlist,
+// so anything looser than "1 wrong guess = pause" lets the stuffing exploit
+// succeed on attempt 2.
+if (blocked(`login:ip:${ip}`, 5) || blocked(`login:user:${username}`, 1)) {
   return NextResponse.json({ error: "too many attempts" }, { status: 429 });
 }
+
+// after verifyCredentials, on every non-ok branch:
+recordFailure(`login:ip:${ip}`);
+recordFailure(`login:user:${username}`);
 ```
 
-For production: `@upstash/ratelimit` + Redis. The in-memory Map resets on server restart (fine for dev).
+For production: `@upstash/ratelimit` + Redis, and escalate to CAPTCHA before hard-blocking so a real user with a typo doesn't get locked out. The in-memory Map here resets on server restart (fine for dev).
 
 ---
 
@@ -216,7 +227,7 @@ model PasswordReset {
 
 ```ts
 import { randomBytes, createHash } from "node:crypto";
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 
 export async function GET(req: NextRequest) {
   const email = req.nextUrl.searchParams.get("email") ?? "";
